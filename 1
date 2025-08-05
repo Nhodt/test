@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chatbot Tài liệu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .chat-message.user {
+            background-color: #3b82f6;
+            color: white;
+            border-bottom-right-radius: 0;
+        }
+        .chat-message.bot {
+            background-color: #e5e7eb;
+            color: #1f2937;
+            border-bottom-left-radius: 0;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4 md:p-8">
+    <div class="w-full max-w-4xl bg-white rounded-xl shadow-lg p-6 flex flex-col md:flex-row gap-6">
+        <!-- Khu vực nhập tài liệu -->
+        <div class="flex-1 flex flex-col gap-4">
+            <h1 class="text-2xl font-bold text-gray-800">Chatbot Tài liệu</h1>
+            <p class="text-gray-600">Dán tài liệu của bạn vào đây và bot sẽ trả lời các câu hỏi dựa trên nó.</p>
+            <textarea id="document-input" class="flex-1 w-full p-4 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all resize-y" rows="10" placeholder="Dán tài liệu của bạn vào đây..."></textarea>
+            <button id="load-document-btn" class="bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-blue-700 transition-colors">
+                Nạp tài liệu
+            </button>
+        </div>
+
+        <!-- Khu vực chat -->
+        <div class="flex-1 flex flex-col h-[500px] border border-gray-300 rounded-lg overflow-hidden">
+            <div id="chat-container" class="flex-1 p-4 overflow-y-auto space-y-4">
+                <!-- Tin nhắn bot mặc định -->
+                <div class="flex justify-start">
+                    <div class="chat-message bot p-3 rounded-xl max-w-xs md:max-w-md shadow-sm">
+                        Chào bạn! Hãy nạp tài liệu và tôi sẽ sẵn sàng trả lời các câu hỏi.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Khu vực nhập tin nhắn -->
+            <div class="p-4 border-t border-gray-300 flex items-center gap-2 bg-gray-50">
+                <input type="text" id="user-input" class="flex-1 p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Nhập câu hỏi của bạn...">
+                <button id="send-btn" class="bg-blue-600 text-white p-3 rounded-lg shadow-md hover:bg-blue-700 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send-horizontal"><path d="m3 3 3 9-3 9 19-9Z"/><path d="M6 12h16"/></svg>
+                </button>
+            </div>
+            
+            <!-- Hiển thị trạng thái tải -->
+            <div id="loading-indicator" class="hidden p-2 text-center text-sm text-gray-500">
+                Bot đang xử lý...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Lấy các phần tử DOM
+        const documentInput = document.getElementById('document-input');
+        const loadDocumentBtn = document.getElementById('load-document-btn');
+        const chatContainer = document.getElementById('chat-container');
+        const userInput = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+        const loadingIndicator = document.getElementById('loading-indicator');
+
+        // Biến lưu trữ nội dung tài liệu
+        let loadedDocument = '';
+
+        // Hằng số cho API
+        const API_KEY = ""; // Canvas sẽ tự động cung cấp khóa API
+        const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=" + API_KEY;
+
+        // Xử lý sự kiện khi nút "Nạp tài liệu" được click
+        loadDocumentBtn.addEventListener('click', () => {
+            loadedDocument = documentInput.value;
+            if (loadedDocument) {
+                // Thêm tin nhắn bot xác nhận
+                addMessageToChat("Đã nạp tài liệu thành công. Bây giờ bạn có thể đặt câu hỏi.", 'bot');
+                documentInput.disabled = true;
+                loadDocumentBtn.disabled = true;
+                loadDocumentBtn.textContent = "Đã nạp";
+                loadDocumentBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                loadDocumentBtn.classList.add('bg-gray-400', 'cursor-not-allowed');
+            } else {
+                alert("Vui lòng dán tài liệu vào trước khi nạp.");
+            }
+        });
+
+        // Xử lý sự kiện khi nút "Gửi" được click
+        sendBtn.addEventListener('click', () => {
+            handleUserQuestion();
+        });
+
+        // Xử lý sự kiện khi nhấn Enter trong ô nhập liệu
+        userInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                handleUserQuestion();
+            }
+        });
+
+        // Hàm xử lý câu hỏi của người dùng
+        async function handleUserQuestion() {
+            const userQuestion = userInput.value.trim();
+            if (!userQuestion) return;
+
+            if (!loadedDocument) {
+                addMessageToChat("Vui lòng nạp tài liệu trước khi đặt câu hỏi.", 'bot');
+                return;
+            }
+
+            // Hiển thị tin nhắn người dùng
+            addMessageToChat(userQuestion, 'user');
+            userInput.value = '';
+
+            // Bắt đầu hiển thị trạng thái tải
+            loadingIndicator.classList.remove('hidden');
+
+            try {
+                // Tạo prompt cho Gemini
+                const prompt = `Dựa trên tài liệu sau đây:\n\n${loadedDocument}\n\nHãy trả lời câu hỏi sau:\n\n${userQuestion}\n\nNếu câu hỏi không liên quan đến tài liệu, hãy nói rằng "Tôi chỉ có thể trả lời các câu hỏi dựa trên tài liệu đã cung cấp."`;
+                
+                // Chuẩn bị payload cho API
+                const chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+                const payload = { contents: chatHistory };
+                
+                // Gửi yêu cầu tới Gemini API
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                // Phân tích kết quả
+                const result = await response.json();
+                
+                let botResponse = "Xin lỗi, đã có lỗi xảy ra khi xử lý yêu cầu của bạn.";
+                if (result.candidates && result.candidates.length > 0 && 
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    botResponse = result.candidates[0].content.parts[0].text;
+                }
+
+                // Hiển thị phản hồi của bot
+                addMessageToChat(botResponse, 'bot');
+
+            } catch (error) {
+                console.error("Lỗi khi gọi Gemini API:", error);
+                addMessageToChat("Đã có lỗi xảy ra. Vui lòng thử lại.", 'bot');
+            } finally {
+                // Ẩn trạng thái tải
+                loadingIndicator.classList.add('hidden');
+            }
+        }
+
+        // Hàm thêm tin nhắn vào khung chat
+        function addMessageToChat(message, sender) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('flex', 'justify-' + (sender === 'user' ? 'end' : 'start'));
+
+            const contentDiv = document.createElement('div');
+            contentDiv.classList.add('chat-message', sender, 'p-3', 'rounded-xl', 'max-w-xs', 'md:max-w-md', 'shadow-sm', 'whitespace-pre-wrap');
+            contentDiv.textContent = message;
+
+            messageDiv.appendChild(contentDiv);
+            chatContainer.appendChild(messageDiv);
+            
+            // Cuộn xuống tin nhắn mới nhất
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+    </script>
+</body>
+</html>
